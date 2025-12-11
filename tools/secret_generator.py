@@ -120,6 +120,13 @@ def generate_random_char_tensor():
     selected_string = ''.join(selected_chars)
     return tensor, selected_string
 
+def generate_fixed_char_tensor(fixed_string):
+    selected_chars = list(fixed_string)
+    indices = [character_list.index(c) for c in selected_chars]
+    vectors = char_vectors[indices]  # (64, 64)
+    tensor = torch.tensor(vectors, dtype=torch.float).unsqueeze(0)  # (1, 64, 64, 1)
+    return tensor, fixed_string
+
 
 def post_process(pred):
     ret = []

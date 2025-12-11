@@ -12,6 +12,7 @@ from tools.eval_metrics import compute_psnr, compute_ssim, compute_mse, compute_
 import lpips
 from tools.sifid import SIFID
 from tools.helpers import welcome_message
+from tools.secret_generator import generate_fixed_char_tensor, post_process
 
 
 # def unormalize(x):
@@ -35,24 +36,28 @@ def main(args):
     model = model.cuda()
     model.eval()
 
-    # cover
     tform = transforms.Compose([
         transforms.Resize((args.image_size, args.image_size)),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
     ])
     cover_org = Image.open(args.cover).convert('RGB')
-    secret = Image.open(args.secret).convert('RGB')
-    w,h = cover_org.size
+    w, h = cover_org.size
     cover = tform(cover_org).unsqueeze(0).cuda()  # 1, 3, 256, 256
-    secret = tform(secret).unsqueeze(0).cuda()  # 1, 3, 256, 256
 
+    secret :str = args.secret
+    if len(secret) < 64:
+        secret = secret.ljust(64, '_')
+
+    secret_tensor, _ = generate_fixed_char_tensor(secret)
+    secret_tensor = secret_tensor.cuda()
+    
     # inference
     lpips_alex = lpips.LPIPS(net='alex').cuda()
     sifid_model = SIFID()
     with torch.no_grad():
         z = model.encode_first_stage(cover)
-        z_embed, _ = model(z, None, secret)
+        z_embed, _ = model(z, None, secret_tensor)
         stego = model.decode_first_stage(z_embed)  # 1, 3, 256, 256
         res = stego.clamp(-1,1) - cover  # (1,3,256,256) residual
         res = torch.nn.functional.interpolate(res, (h,w), mode='bilinear')
@@ -60,7 +65,7 @@ def main(args):
         stego_uint8 = np.clip(res[0] + np.array(cover_org)/127.5-1., -1,1)*127.5+127.5
         stego_uint8 = stego_uint8.astype(np.uint8)  # (h,w, 3), ndarray, uint8
 
-        # quality metrics
+         # quality metrics
         print(f'Quality metrics at resolution: {h}x{w} (HxW)')
         print(f'MSE: {compute_mse(np.array(cover_org)[None,...], stego_uint8[None,...])}')
         print(f'PSNR: {compute_psnr(np.array(cover_org)[None,...], stego_uint8[None,...])}')
@@ -69,22 +74,24 @@ def main(args):
         stego_norm = torch.from_numpy(stego_uint8[None,...]/127.5-1.).permute(0,3,1,2).float().cuda()
         print(f'LPIPS: {compute_lpips(cover_org_norm, stego_norm, lpips_alex)}')
         print(f'SIFID: {compute_sifid(cover_org_norm, stego_norm, sifid_model)}')
-
+        
+        # save stego
+        Image.fromarray(stego_uint8).save(args.output)
+        
         # decode secret
         print('Extracting secret...')
         secret_pred = model.decoder(stego)
+        pred, pred_chars = post_process(secret_pred)
+        pred_chars = pred_chars[0]
 
-        # save stego
-        Image.fromarray(stego_uint8).save(args.output)
-        # save secret
-        secret_pred = (secret_pred + 1) * 127.5
-        secret_pred = secret_pred.permute(0, 2, 3, 1).cpu().numpy().astype(np.uint8)
-        secret_pred = np.clip(secret_pred[0], 0, 255).astype(np.uint8)
-        secret_pred = Image.fromarray(secret_pred)
-        secret_pred.save(args.secret_output)
-        print(f'Stego saved to {args.output}')
+        error = 0
+        for i in range(len(secret)):
+            if secret[i] != pred_chars[i]:
+                error += 1
 
-
+        print(f"Error Chars: {error}, Error Rate: {error/len(secret): .4f}")
+        print(pred_chars)
+        print(secret)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
@@ -94,16 +101,13 @@ if __name__ == '__main__':
         "--image_size", type=int, default=256, help="Height and width of square images."
     )
     parser.add_argument(
-        "--secret", default='secrets/1.png', help="secret image"
+        "--secret", default='一句话', help="secret sentence"
     )
     parser.add_argument(
         "-o", "--output", default='stego.png', help="output stego image path"
     )
     parser.add_argument(
-        "--cover", default='examples/934.jpg', help="cover image path"
-    )
-    parser.add_argument(
-        "--secret_output", default='secret.png', help="output secret image path"
+        "--cover", default='examples/forest.jpg', help="cover image path"
     )
     args = parser.parse_args()
     main(args)
