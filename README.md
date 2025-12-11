@@ -1,59 +1,11 @@
-# RoSteALS
-![Python 3.8](https://img.shields.io/badge/Python-3.8-green) ![Pytorch 1.11.1](https://img.shields.io/badge/Pytorch-1.11.1-green) ![Licence CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC--BY--NC--SA--4.0-blueviolet)
+# CharStego: 基于RoSteALS的汉字隐写程序
 
+本项目是基于 [RoSteALS: Robust Steganography using Autoencoder Latent Space](https://arxiv.org/abs/2304.03400) 的一个汉字隐写程序实现。RoSteALS 提供了一种在图像中鲁棒地隐藏秘密信息的方法，本项目在此基础上进行了修改，以支持汉字作为隐写内容。
 
-Official implementation of [RoSteALS: Robust Steganography using Autoencoder Latent Space](https://arxiv.org/abs/2304.03400).
+## 原项目引用
 
-Update: our model is now live on [HuggingFace](https://huggingface.co/spaces/tubui/rosteal).
+本项目大量借鉴了 RoSteALS 的核心思想和部分代码结构。感谢原作者的杰出工作！
 
-### Environment
-
-We tested with pytorch 1.11, torchvision 0.12 and cuda 11.3, but other pytorch versions probably work as well. To reproduce the environment, please check [dependencies](dependencies).
-
-# Inference example
-Run the following script to download our 100-bit RoSteALS pretrained model checkpoint (520MB). It also downloads the frozen vq-f4 autoencoder necessary if you want to train your own model later:
-
-```
-bash download_models.sh
-```
-The checkpoint and the frozen autoencoder  will be stored at `models/RoSteALS/epoch=000017-step=000449999.ckpt` and `models/first_stage_models/vq-f4/model.ckpt` respectively.
-
-To embed a secret text to an image:
-```
-python inference.py --config models/VQ4_mir_inference.yaml --weight models/RoSteALS/epoch=000017-step=000449999.ckpt --secret Secrets --cover examples/monalisa.jpg --output examples/monalisa_secrets.png
-```
-
-We use BCH Error Code Correction which costs 40 bits of our 100-bit payload, thus the secret text should not exceed 7 characters (or 8 ASCII characters, as demonstrated in our live demo above). 
-<!---
-You should get the results like this:
-Cover | Stego | Resolution | Secret text
-:---:| :---: |:---: | :---:
-<img src="examples/monalisa.jpg" height="200px"/> | <img src="examples/monalisa_secrets.png" height="200px"/> | 1200x771| secrets
-<img src="examples/934.jpg" height="200px"/> | <img src="examples/934_Harry.png" height="200px"/> | 640x427| Harry
-<img src="examples/forest.jpg" height="200px"/> | <img src="examples/forest_Braies.png" height="200px"/> | 1920x1325 |Braies
--->
-
-# Train your own model
-## Data Preparation
-To prepare data, you will need to provide path to the image directory and a list containing the relative paths of all training images. These paths are configured at [models/VQ4_mir.yaml](models/VQ4_mir.yaml).
-
-To replicate our model, you can download the MIRFlickR dataset from their official website. We only use 100k images so downloading the [first tar file](https://press.liacs.nl/mirflickr/mirflickr1m.v3b/images0.zip) is enough. For completness, we enclose the train and validation lists at [prep_data/mir_train2.csv](prep_data/mir_train2.csv) and  [prep_data/mir_val2.csv](prep_data/mir_val2.csv) respectively.
-
-## Train
-```
-python train.py --config models/VQ4_mir.yaml --max_image_weight_ratio 10 --batch_size 4 -o saved_models
-
-```
-where batch_size=4 is enough to fit a 12GB GPU; adjust the `max_image_weight_ratio` parameter to control the trade-off between stego quality and secret recovery performance (lower value means lower stego quality but higher secret recovery, please check Fig.8 in our paper for more details).
-
-Please note that all images will be resized to 256x256 during training (to match with the vq-f4 autoencoder), but our [inference](inference.py) script supports embedding at an arbitrary resolution.
-
-
-# Acknowledgement
-The code is inspired from [Stable Diffusion](https://github.com/CompVis/stable-diffusion) and [ControlNet](https://github.com/lllyasviel/ControlNet). 
-
-
-# Citation
 ```
 @InProceedings{bui2023rosteals,
   title={RoSteALS: Robust Steganography using Autoencoder Latent Space},
@@ -62,3 +14,39 @@ The code is inspired from [Stable Diffusion](https://github.com/CompVis/stable-d
   year={2023}
 }
 ```
+
+## 快速开始
+
+### 模型下载
+
+（待补充）
+
+### 汉字隐写示例
+
+要将汉字秘密文本嵌入到图像中，请运行：
+
+```bash
+python inference.py --config path/to/config --weight path/to/weight --secret "你好世界" --cover examples/monalisa.jpg --output examples/monalisa_secrets.png
+```
+
+## 训练您自己的模型
+
+### 数据准备
+
+您需要提供图像目录的路径以及包含所有训练图像相对路径的列表。这些路径在 `models/VQ4_mir.yaml` 中配置。
+
+为了复现我们的模型，您可以从 [MIRFlickR 数据集](https://press.liacs.nl/mirflickr/mirflickr1m.v3b/images0.zip) 下载数据。我们仅使用了 10 万张图像，因此下载第一个 tar 文件即可。训练和验证列表分别位于 `prep_data/mir_train2.csv` 和 `prep_data/mir_val2.csv`。
+
+### 模型训练
+
+```bash
+python train.py --config path/to/config --max_image_weight_ratio 10 --batch_size 4 -o saved_models
+```
+
+其中 `batch_size=4` 足以适应 12GB GPU；调整 `max_image_weight_ratio` 参数可以控制隐写质量和秘密恢复性能之间的权衡（值越低，隐写质量越低但秘密恢复性能越高，详情请参阅我们的论文图 8）。
+
+请注意，所有图像在训练期间都会被调整为 256x256（以匹配 vq-f4 自动编码器），但我们的推理脚本支持任意分辨率的嵌入。
+
+## 致谢
+
+本项目的代码受到了 [Stable Diffusion](https://github.com/CompVis/stable-diffusion) 和 [ControlNet](https://github.com/lllyasviel/ControlNet) 的启发。
